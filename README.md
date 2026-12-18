@@ -12,7 +12,9 @@ Tanpa konfigurasi API, beranda memakai katalog pratinjau lokal. Katalog Codejack
 
 Untuk memakai akun standard, isi `CODEJACKPOT_APP_ID` dan `CODEJACKPOT_SECRET` dengan pasangan standard dari panel Codejackpot. Simpan secret hanya di environment server.
 
-`CODEJACKPOT_JACKPOT_GROUP` memilih grup jackpot yang sudah tersedia pada akun Codejackpot ketika game diluncurkan. Nilai kosong memakai grup utama. Variabel ini tidak membuat atau mengubah grup, nominal, maupun kontribusi jackpot; pengaturan itu dilakukan di panel/API Casino jackpot Codejackpot.
+Atur jackpot di panel Codejackpot → **Jackpots**: pilih currency (EUR/USD), provider, aktifkan tier, lalu tinjau `payback` sebelum mengaktifkannya. Panel adalah cara tercepat untuk mengatur seed, pertumbuhan, batas taruhan, jadwal drop, dan win limits.
+
+`CODEJACKPOT_JACKPOT_GROUP` memilih grup jackpot yang sudah tersedia pada akun ketika game diluncurkan. Kosong berarti grup utama; nama grup hanya boleh berisi `a-z`, `0-9`, `-`, `_` (maksimum 32 karakter). Untuk grup terpisah, buat grup bernama sama di konfigurasi jackpot panel, lalu isi variabel ini—misalnya `CODEJACKPOT_JACKPOT_GROUP=basic`. Jika grup utama memakai alias, gunakan aliasnya. Situs meneruskan nilai itu sebagai `JackpotGroup`; variabel ini tidak membuat grup atau mengubah tier.
 
 ## Menyiapkan wallet uang asli
 
