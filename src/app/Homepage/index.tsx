@@ -625,7 +625,7 @@ const Homepage = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           gameId: selectedGame.gameId,
-          userId: getGuestPlayerId(),
+          userId: player?.id ?? getGuestPlayerId(),
           mode: 'demo',
           platform: window.matchMedia('(max-width: 767px)').matches ? 'mobile' : 'desktop',
           language: 'en',
