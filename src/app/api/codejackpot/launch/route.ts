@@ -46,9 +46,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (appId.endsWith('.streamer')) {
+    return NextResponse.json(
+      { error: 'Credential streamer tidak dapat dipakai untuk peluncuran dari akun pemain.' },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
   if (!appId.endsWith('-sandbox')) {
     return NextResponse.json(
-      { error: 'Peluncuran game saat ini dibatasi ke credential sandbox.' },
+      { error: 'Peluncuran uang asli belum aktif: autentikasi pemain dan wallet belum dikonfigurasi.' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
   }

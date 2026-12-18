@@ -16,9 +16,9 @@ export async function GET() {
     );
   }
 
-  if (!appId.endsWith('-sandbox')) {
+  if (appId.endsWith('.streamer')) {
     return NextResponse.json(
-      { error: 'Katalog Codejackpot hanya dapat diakses dengan credential sandbox.' },
+      { error: 'Katalog akun pemain harus memakai credential standard atau sandbox.' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
   }
@@ -48,6 +48,9 @@ export async function GET() {
 
   return NextResponse.json(await response.json(), {
     status: response.status,
-    headers: { 'Cache-Control': 'no-store' },
+    headers: {
+      'Cache-Control': 'no-store',
+      'X-Codejackpot-Credential': appId.endsWith('-sandbox') ? 'sandbox' : 'standard',
+    },
   });
 }

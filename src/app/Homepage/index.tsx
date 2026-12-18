@@ -156,7 +156,7 @@ function parseCodejackpotGames(payload: unknown): Game[] {
       group: item.provider === 'pplive' ? 'live' : 'other',
       collectionLabel: item.providerName,
       source: 'codejackpot',
-      launchable: item.provider !== 'pplive',
+      launchable: true,
       ...(typeof item.releaseDate === 'string' ? { releaseDate: item.releaseDate } : {}),
       ...(typeof item.rtp === 'number' ? { rtp: item.rtp } : {}),
       ...(typeof item.freeRounds === 'boolean' && item.freeRounds ? { badge: 'Free rounds' } : {}),
@@ -349,6 +349,7 @@ const Homepage = () => {
   const [activeCategory, setActiveCategory] = useState<CategoryId>('all');
   const [catalogGames, setCatalogGames] = useState<Game[]>(games);
   const [catalogMode, setCatalogMode] = useState<'loading' | 'preview' | 'api'>('loading');
+  const [catalogCredential, setCatalogCredential] = useState<'sandbox' | 'standard' | null>(null);
   const [catalogError, setCatalogError] = useState('');
   const [search, setSearch] = useState('');
   const [slide, setSlide] = useState(0);
@@ -410,12 +411,15 @@ const Homepage = () => {
         if (active) {
           setCatalogGames(liveGames);
           setCatalogMode('api');
+          const credential = response.headers.get('X-Codejackpot-Credential');
+          setCatalogCredential(credential === 'sandbox' ? 'sandbox' : 'standard');
           setCatalogError('');
           setActiveCategory('all');
         }
       } catch (error) {
         if (active) {
           setCatalogMode('preview');
+          setCatalogCredential(null);
           setCatalogError(
             error instanceof Error ? error.message : 'Katalog Codejackpot tidak dapat dimuat.',
           );
@@ -721,7 +725,7 @@ const Homepage = () => {
                   {catalogMode === 'loading'
                     ? 'Menghubungkan katalog Codejackpot…'
                     : catalogMode === 'api'
-                      ? `${catalogGames.length} game aktif dari Codejackpot · mode sandbox`
+                      ? `${catalogGames.length} game aktif dari Codejackpot · credential ${catalogCredential ?? 'akun'}`
                       : `Mode pratinjau lokal · katalog Codejackpot belum terhubung${catalogError ? `: ${catalogError}` : ''}`}
                 </p>
               </div>
@@ -976,9 +980,11 @@ const Homepage = () => {
           <h2 className="mt-1 text-2xl font-extrabold">{selectedGame.name}</h2>
           <p className="mt-3 text-xs leading-5 text-white/45">
             {selectedGame.source === 'codejackpot'
-              ? selectedGame.launchable
-                ? 'Game akan dibuka dalam mode demo menggunakan sandbox Codejackpot.'
-                : 'Tabel live casino hanya dapat diluncurkan dengan credential standard, bukan sandbox.'
+              ? catalogCredential === 'standard'
+                ? 'Credential standard menyiapkan permainan uang asli. Peluncuran menunggu login pemain dan wallet aman; keduanya belum aktif.'
+                : selectedGame.group === 'live'
+                  ? 'Tabel live casino hanya dapat diluncurkan dengan credential standard, bukan sandbox.'
+                  : 'Game akan dibuka dalam mode demo menggunakan sandbox Codejackpot.'
               : 'Ini adalah aset pratinjau lokal dan belum terhubung ke Codejackpot.'}
           </p>
           {selectedGame.rtp !== undefined && (
@@ -991,7 +997,13 @@ const Homepage = () => {
           )}
           <button
             type="button"
-            disabled={launching || (selectedGame.source === 'codejackpot' && !selectedGame.launchable)}
+            disabled={
+              launching ||
+              (selectedGame.source === 'codejackpot' &&
+                (!selectedGame.launchable ||
+                  catalogCredential === 'standard' ||
+                  (catalogCredential === 'sandbox' && selectedGame.group === 'live')))
+            }
             onClick={selectedGame.source === 'codejackpot' ? launchSelectedGame : () => setSelectedGame(null)}
             className="mt-5 w-full rounded-xl bg-amber-400 py-3.5 text-sm font-extrabold text-[#18130b] transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-white/40"
           >
@@ -999,9 +1011,11 @@ const Homepage = () => {
               ? 'Menyiapkan game…'
               : selectedGame.source === 'preview'
                 ? 'Tutup pratinjau'
-                : selectedGame.launchable
-                  ? 'Mainkan demo'
-                  : 'Tidak tersedia di sandbox'}
+                : catalogCredential === 'standard'
+                  ? 'Login & wallet belum siap'
+                  : selectedGame.group === 'live'
+                    ? 'Live casino perlu credential standard'
+                    : 'Mainkan demo'}
           </button>
         </Overlay>
       )}
