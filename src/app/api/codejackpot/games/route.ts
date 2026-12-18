@@ -11,7 +11,7 @@ export async function GET() {
 
   if (!appId || !secret) {
     return NextResponse.json(
-      { error: 'Credential sandbox Codejackpot belum disetel di server.' },
+      { error: 'Credential Codejackpot belum disetel di server.' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
   }
@@ -46,11 +46,26 @@ export async function GET() {
     );
   }
 
+  const standardLaunchReady =
+    !appId.endsWith('-sandbox') &&
+    process.env.CODEJACKPOT_REAL_MONEY_ENABLED === 'true' &&
+    process.env.CODEJACKPOT_WALLET_TESTED === 'true' &&
+    Boolean(
+      process.env.SUPABASE_URL &&
+        process.env.SUPABASE_ANON_KEY &&
+        process.env.SUPABASE_SERVICE_ROLE_KEY,
+    );
+
   return NextResponse.json(await response.json(), {
     status: response.status,
     headers: {
       'Cache-Control': 'no-store',
       'X-Codejackpot-Credential': appId.endsWith('-sandbox') ? 'sandbox' : 'standard',
+      'X-Codejackpot-Launch-Mode': appId.endsWith('-sandbox')
+        ? 'demo'
+        : standardLaunchReady
+          ? 'real'
+          : 'locked',
     },
   });
 }

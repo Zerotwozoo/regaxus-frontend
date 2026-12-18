@@ -1,36 +1,27 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# rega88
 
-## Getting Started
+## Jalankan lokal
 
-First, run the development server:
+1. Install Node.js 20 LTS, lalu jalankan `npm ci`.
+2. Salin `.env.example` menjadi `.env.local` dan isi key server-side. Jangan commit `.env.local`.
+3. Jalankan `npm run dev`, lalu buka `http://localhost:3000`.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Tanpa konfigurasi API, beranda memakai katalog pratinjau lokal. Katalog Codejackpot memakai API server-side dan credential `standard` atau `sandbox`.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Katalog dan JackpotGroup
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Untuk memakai akun standard, isi `CODEJACKPOT_APP_ID` dan `CODEJACKPOT_SECRET` dengan pasangan standard dari panel Codejackpot. Simpan secret hanya di environment server.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`CODEJACKPOT_JACKPOT_GROUP` memilih grup jackpot yang sudah tersedia pada akun Codejackpot ketika game diluncurkan. Nilai kosong memakai grup utama. Variabel ini tidak membuat atau mengubah grup, nominal, maupun kontribusi jackpot; pengaturan itu dilakukan di panel/API Casino jackpot Codejackpot.
 
-## Learn More
+## Menyiapkan wallet uang asli
 
-To learn more about Next.js, take a look at the following resources:
+Mode uang asli dinonaktifkan secara default. Jangan aktifkan sebelum:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Membuat project Supabase dan menjalankan `supabase/migrations/202612180001_wallet.sql` melalui SQL Editor.
+2. Mengisi `SUPABASE_URL`, `SUPABASE_ANON_KEY`, dan `SUPABASE_SERVICE_ROLE_KEY` pada environment server. Service-role key bersifat rahasia dan tidak boleh dipakai di browser.
+3. Deploy aplikasi Next.js ke domain HTTPS publik. Codejackpot tidak dapat mengakses `localhost`.
+4. Mengatur callback wallet Codejackpot ke `https://DOMAIN-ANDA/api/codejackpot/wallet`, lalu menjalankan **Configuration → Wallet Callback → Test**. Test player `codejackpot-wallet-test` disediakan oleh migration.
+5. Menghubungkan penyedia pembayaran/deposit dan menguji alur pengisian saldo. Halaman deposit belum terhubung ke payment gateway.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Sebelum semua langkah di atas siap, biarkan `CODEJACKPOT_REAL_MONEY_ENABLED=false` dan `CODEJACKPOT_WALLET_TESTED=false`. Setelah callback dan funding teruji, gunakan AppID/secret standard, mata uang akun yang sama dengan `CODEJACKPOT_CURRENCY`, lalu aktifkan kedua flag dari environment server. Restart/redeploy aplikasi setelah mengubah environment.

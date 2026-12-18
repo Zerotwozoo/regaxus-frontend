@@ -1,7 +1,7 @@
 'use client';
 
 import Image, { type StaticImageData } from 'next/image';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -242,6 +242,8 @@ const categories = [
 
 type CategoryId = (typeof categories)[number]['id'];
 type Modal = 'login' | 'register' | 'deposit' | 'responsible' | 'notifications' | null;
+type PlayerSession = { id: string; email?: string };
+type WalletBalance = { balance: number; currency: string };
 
 function Logo({ small = false }: { small?: boolean }) {
   return (
@@ -350,6 +352,7 @@ const Homepage = () => {
   const [catalogGames, setCatalogGames] = useState<Game[]>(games);
   const [catalogMode, setCatalogMode] = useState<'loading' | 'preview' | 'api'>('loading');
   const [catalogCredential, setCatalogCredential] = useState<'sandbox' | 'standard' | null>(null);
+  const [catalogLaunchMode, setCatalogLaunchMode] = useState<'demo' | 'real' | 'locked' | null>(null);
   const [catalogError, setCatalogError] = useState('');
   const [search, setSearch] = useState('');
   const [slide, setSlide] = useState(0);
@@ -358,6 +361,10 @@ const Homepage = () => {
   const [modal, setModal] = useState<Modal>(null);
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
   const [toast, setToast] = useState('');
+  const [player, setPlayer] = useState<PlayerSession | null>(null);
+  const [walletBalance, setWalletBalance] = useState<WalletBalance | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
@@ -397,6 +404,33 @@ const Homepage = () => {
 
   useEffect(() => {
     let active = true;
+    fetch('/api/auth/me', { cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) return null;
+        const result: unknown = await response.json();
+        return typeof result === 'object' && result !== null && 'player' in result
+          ? (result.player as PlayerSession)
+          : null;
+      })
+      .then(async session => {
+        if (!active || !session) return;
+        setPlayer(session);
+        const response = await fetch('/api/wallet', { cache: 'no-store' });
+        if (response.ok) {
+          setWalletBalance((await response.json()) as WalletBalance);
+        }
+      })
+      .catch(() => {
+        if (active) setPlayer(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
 
     const loadCatalog = async () => {
       try {
@@ -413,6 +447,10 @@ const Homepage = () => {
           setCatalogMode('api');
           const credential = response.headers.get('X-Codejackpot-Credential');
           setCatalogCredential(credential === 'sandbox' ? 'sandbox' : 'standard');
+          const launchMode = response.headers.get('X-Codejackpot-Launch-Mode');
+          setCatalogLaunchMode(
+            launchMode === 'demo' || launchMode === 'real' ? launchMode : 'locked',
+          );
           setCatalogError('');
           setActiveCategory('all');
         }
@@ -420,6 +458,7 @@ const Homepage = () => {
         if (active) {
           setCatalogMode('preview');
           setCatalogCredential(null);
+          setCatalogLaunchMode(null);
           setCatalogError(
             error instanceof Error ? error.message : 'Katalog Codejackpot tidak dapat dimuat.',
           );
@@ -484,6 +523,90 @@ const Homepage = () => {
 
   const notify = (message: string) => setToast(message);
 
+  const submitAccountForm = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (modal !== 'login' && modal !== 'register') return;
+
+    setAuthLoading(true);
+    setAuthError('');
+    const form = new FormData(event.currentTarget);
+    const isRegistration = modal === 'register';
+
+    try {
+      const response = await fetch(`/api/auth/${isRegistration ? 'register' : 'login'}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: form.get('email'),
+          password: form.get('password'),
+          ...(isRegistration ? { username: form.get('username') } : {}),
+        }),
+      });
+      const payload: unknown = await response.json();
+
+      if (!response.ok) throw new Error(getApiError(payload, response.status));
+
+      if (
+        isRegistration &&
+        typeof payload === 'object' &&
+        payload !== null &&
+        'requiresEmailConfirmation' in payload &&
+        payload.requiresEmailConfirmation === true
+      ) {
+        setModal(null);
+        notify('Akun dibuat. Periksa email untuk verifikasi sebelum masuk.');
+        return;
+      }
+
+      const sessionResponse = await fetch('/api/auth/me', { cache: 'no-store' });
+      const sessionPayload: unknown = await sessionResponse.json();
+      if (
+        !sessionResponse.ok ||
+        typeof sessionPayload !== 'object' ||
+        sessionPayload === null ||
+        !('player' in sessionPayload) ||
+        typeof sessionPayload.player !== 'object' ||
+        sessionPayload.player === null ||
+        !('id' in sessionPayload.player) ||
+        typeof sessionPayload.player.id !== 'string'
+      ) {
+        throw new Error('Sesi akun belum aktif. Periksa verifikasi email lalu masuk kembali.');
+      }
+
+      const currentPlayer: PlayerSession = {
+        id: sessionPayload.player.id,
+        ...('email' in sessionPayload.player && typeof sessionPayload.player.email === 'string'
+          ? { email: sessionPayload.player.email }
+          : {}),
+      };
+      setPlayer(currentPlayer);
+      setModal(null);
+
+      const walletResponse = await fetch('/api/wallet', { cache: 'no-store' });
+      if (walletResponse.ok) {
+        setWalletBalance((await walletResponse.json()) as WalletBalance);
+      } else {
+        setWalletBalance(null);
+      }
+      notify(isRegistration ? 'Akun berhasil dibuat.' : 'Berhasil masuk.');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Akun tidak dapat diproses.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const logout = async () => {
+    const response = await fetch('/api/auth/logout', { method: 'POST' });
+    if (!response.ok) {
+      notify('Tidak dapat keluar dari akun.');
+      return;
+    }
+    setPlayer(null);
+    setWalletBalance(null);
+    notify('Berhasil keluar.');
+  };
+
   const launchSelectedGame = async () => {
     if (!selectedGame || selectedGame.source !== 'codejackpot' || !selectedGame.gameId || launching) {
       return;
@@ -510,7 +633,7 @@ const Homepage = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           gameId: selectedGame.gameId,
-          userId: getGuestPlayerId(),
+          ...(catalogCredential === 'sandbox' ? { userId: getGuestPlayerId() } : {}),
           platform: window.matchMedia('(max-width: 767px)').matches ? 'mobile' : 'desktop',
           language: 'en',
         }),
@@ -613,20 +736,45 @@ const Homepage = () => {
                 <Bell size={17} />
                 <span className="absolute top-2 right-2 h-1.5 w-1.5 rounded-full bg-amber-400" />
               </button>
-              <button
-                type="button"
-                onClick={() => setModal('login')}
-                className="rounded-xl px-3 py-2.5 text-xs font-bold text-white/65 transition hover:bg-white/[.05] hover:text-white sm:px-4"
-              >
-                Masuk
-              </button>
-              <button
-                type="button"
-                onClick={() => setModal('register')}
-                className="rounded-xl bg-gradient-to-r from-amber-300 to-amber-500 px-4 py-2.5 text-xs font-extrabold text-[#1c1509] shadow-[0_4px_18px_rgba(234,177,73,.15)] transition hover:brightness-110 sm:px-5"
-              >
-                Daftar
-              </button>
+              {player ? (
+                <>
+                  <span className="hidden max-w-[190px] truncate text-xs text-white/60 sm:block">
+                    {walletBalance
+                      ? `${walletBalance.currency} ${walletBalance.balance.toLocaleString('id-ID')}`
+                      : player.email}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void logout()}
+                    className="rounded-xl px-3 py-2.5 text-xs font-bold text-white/65 transition hover:bg-white/[.05] hover:text-white"
+                  >
+                    Keluar
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthError('');
+                      setModal('login');
+                    }}
+                    className="rounded-xl px-3 py-2.5 text-xs font-bold text-white/65 transition hover:bg-white/[.05] hover:text-white sm:px-4"
+                  >
+                    Masuk
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthError('');
+                      setModal('register');
+                    }}
+                    className="rounded-xl bg-gradient-to-r from-amber-300 to-amber-500 px-4 py-2.5 text-xs font-extrabold text-[#1c1509] shadow-[0_4px_18px_rgba(234,177,73,.15)] transition hover:brightness-110 sm:px-5"
+                  >
+                    Daftar
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </header>
@@ -899,19 +1047,43 @@ const Homepage = () => {
               </p>
               <form
                 className="mt-6 space-y-3"
-                onSubmit={event => {
-                  event.preventDefault();
-                  setModal(null);
-                  notify('Fitur akun belum terhubung ke layanan API.');
-                }}
+                onSubmit={submitAccountForm}
               >
                 {modal === 'register' && (
-                  <input required autoComplete="name" placeholder="Nama pengguna" className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm outline-none transition placeholder:text-white/30 focus:border-amber-300/50" />
+                  <input
+                    required
+                    name="username"
+                    autoComplete="name"
+                    minLength={2}
+                    maxLength={32}
+                    placeholder="Nama pengguna"
+                    className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm outline-none transition placeholder:text-white/30 focus:border-amber-300/50"
+                  />
                 )}
-                <input required type="email" autoComplete="email" placeholder="Alamat email" className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm outline-none transition placeholder:text-white/30 focus:border-amber-300/50" />
-                <input required type="password" autoComplete={modal === 'login' ? 'current-password' : 'new-password'} placeholder="Kata sandi" className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm outline-none transition placeholder:text-white/30 focus:border-amber-300/50" />
-                <button type="submit" className="mt-2 w-full rounded-xl bg-amber-400 py-3.5 text-sm font-extrabold text-[#18130b] transition hover:bg-amber-300">
-                  {modal === 'login' ? 'Masuk' : 'Buat akun'}
+                <input
+                  required
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="Alamat email"
+                  className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm outline-none transition placeholder:text-white/30 focus:border-amber-300/50"
+                />
+                <input
+                  required
+                  name="password"
+                  type="password"
+                  minLength={modal === 'register' ? 8 : undefined}
+                  autoComplete={modal === 'login' ? 'current-password' : 'new-password'}
+                  placeholder="Kata sandi"
+                  className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm outline-none transition placeholder:text-white/30 focus:border-amber-300/50"
+                />
+                {authError && <p role="alert" className="text-xs text-rose-300">{authError}</p>}
+                <button
+                  type="submit"
+                  disabled={authLoading}
+                  className="mt-2 w-full rounded-xl bg-amber-400 py-3.5 text-sm font-extrabold text-[#18130b] transition hover:bg-amber-300 disabled:cursor-wait disabled:opacity-60"
+                >
+                  {authLoading ? 'Memproses…' : modal === 'login' ? 'Masuk' : 'Buat akun'}
                 </button>
               </form>
               <p className="mt-5 text-center text-xs text-white/45">
@@ -929,7 +1101,7 @@ const Homepage = () => {
             <>
               <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-300/[.12] text-amber-300"><ArrowDownToLine size={20} /></div>
               <h2 className="text-xl font-extrabold">Metode pembayaran</h2>
-              <p className="mt-2 text-sm leading-6 text-white/50">Mode sandbox Codejackpot memakai saldo demo. Deposit dan transaksi uang asli belum diaktifkan.</p>
+              <p className="mt-2 text-sm leading-6 text-white/50">Deposit belum aktif. Hubungkan penyedia pembayaran dan pastikan wallet Codejackpot sudah dites sebelum mengaktifkan permainan uang asli.</p>
               <button type="button" onClick={() => setModal(null)} className="mt-6 w-full rounded-xl border border-white/10 py-3 text-sm font-bold text-white/75 transition hover:bg-white/[.05]">Mengerti</button>
             </>
           )}
@@ -981,7 +1153,11 @@ const Homepage = () => {
           <p className="mt-3 text-xs leading-5 text-white/45">
             {selectedGame.source === 'codejackpot'
               ? catalogCredential === 'standard'
-                ? 'Credential standard menyiapkan permainan uang asli. Peluncuran menunggu login pemain dan wallet aman; keduanya belum aktif.'
+                ? catalogLaunchMode === 'real'
+                  ? player
+                    ? 'Game akan dibuka menggunakan saldo wallet uang asli akunmu.'
+                    : 'Masuk ke akun terlebih dahulu untuk meluncurkan game uang asli.'
+                  : 'Credential standard siap untuk katalog, tetapi game uang asli menunggu Supabase, wallet, dan tes callback.'
                 : selectedGame.group === 'live'
                   ? 'Tabel live casino hanya dapat diluncurkan dengan credential standard, bukan sandbox.'
                   : 'Game akan dibuka dalam mode demo menggunakan sandbox Codejackpot.'
@@ -1001,10 +1177,20 @@ const Homepage = () => {
               launching ||
               (selectedGame.source === 'codejackpot' &&
                 (!selectedGame.launchable ||
-                  catalogCredential === 'standard' ||
+                  (catalogCredential === 'standard' && catalogLaunchMode !== 'real') ||
                   (catalogCredential === 'sandbox' && selectedGame.group === 'live')))
             }
-            onClick={selectedGame.source === 'codejackpot' ? launchSelectedGame : () => setSelectedGame(null)}
+            onClick={() => {
+              if (selectedGame.source !== 'codejackpot') {
+                setSelectedGame(null);
+              } else if (catalogCredential === 'standard' && !player) {
+                setSelectedGame(null);
+                setAuthError('');
+                setModal('login');
+              } else {
+                void launchSelectedGame();
+              }
+            }}
             className="mt-5 w-full rounded-xl bg-amber-400 py-3.5 text-sm font-extrabold text-[#18130b] transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-white/40"
           >
             {launching
@@ -1012,7 +1198,11 @@ const Homepage = () => {
               : selectedGame.source === 'preview'
                 ? 'Tutup pratinjau'
                 : catalogCredential === 'standard'
-                  ? 'Login & wallet belum siap'
+                  ? catalogLaunchMode === 'real'
+                    ? player
+                      ? 'Mainkan dengan saldo'
+                      : 'Masuk untuk bermain'
+                    : 'Wallet belum disiapkan'
                   : selectedGame.group === 'live'
                     ? 'Live casino perlu credential standard'
                     : 'Mainkan demo'}
