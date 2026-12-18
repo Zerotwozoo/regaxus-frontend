@@ -48,7 +48,6 @@ type Game = {
   gameId?: string;
   slug?: string;
   provider?: string;
-  launchable?: boolean;
   releaseDate?: string;
   rtp?: number;
   freeRounds?: boolean;
@@ -156,7 +155,6 @@ function parseCodejackpotGames(payload: unknown): Game[] {
       group: item.provider === 'pplive' ? 'live' : 'other',
       collectionLabel: item.providerName,
       source: 'codejackpot',
-      launchable: true,
       ...(typeof item.releaseDate === 'string' ? { releaseDate: item.releaseDate } : {}),
       ...(typeof item.rtp === 'number' ? { rtp: item.rtp } : {}),
       ...(typeof item.freeRounds === 'boolean' && item.freeRounds ? { badge: 'Free rounds' } : {}),
@@ -352,7 +350,6 @@ const Homepage = () => {
   const [catalogGames, setCatalogGames] = useState<Game[]>(games);
   const [catalogMode, setCatalogMode] = useState<'loading' | 'preview' | 'api'>('loading');
   const [catalogCredential, setCatalogCredential] = useState<'sandbox' | 'standard' | null>(null);
-  const [catalogLaunchMode, setCatalogLaunchMode] = useState<'demo' | 'real' | 'locked' | null>(null);
   const [catalogError, setCatalogError] = useState('');
   const [search, setSearch] = useState('');
   const [slide, setSlide] = useState(0);
@@ -447,10 +444,6 @@ const Homepage = () => {
           setCatalogMode('api');
           const credential = response.headers.get('X-Codejackpot-Credential');
           setCatalogCredential(credential === 'sandbox' ? 'sandbox' : 'standard');
-          const launchMode = response.headers.get('X-Codejackpot-Launch-Mode');
-          setCatalogLaunchMode(
-            launchMode === 'demo' || launchMode === 'real' ? launchMode : 'locked',
-          );
           setCatalogError('');
           setActiveCategory('all');
         }
@@ -458,7 +451,6 @@ const Homepage = () => {
         if (active) {
           setCatalogMode('preview');
           setCatalogCredential(null);
-          setCatalogLaunchMode(null);
           setCatalogError(
             error instanceof Error ? error.message : 'Katalog Codejackpot tidak dapat dimuat.',
           );
@@ -612,8 +604,8 @@ const Homepage = () => {
       return;
     }
 
-    if (!selectedGame.launchable) {
-      setLaunchError('Game live hanya bisa diluncurkan dengan credential standard.');
+    if (catalogCredential === 'sandbox' && selectedGame.group === 'live') {
+      setLaunchError('Game live casino hanya tersedia dengan credential standard.');
       return;
     }
 
@@ -633,7 +625,8 @@ const Homepage = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           gameId: selectedGame.gameId,
-          ...(catalogCredential === 'sandbox' ? { userId: getGuestPlayerId() } : {}),
+          userId: getGuestPlayerId(),
+          mode: 'demo',
           platform: window.matchMedia('(max-width: 767px)').matches ? 'mobile' : 'desktop',
           language: 'en',
         }),
@@ -1153,11 +1146,7 @@ const Homepage = () => {
           <p className="mt-3 text-xs leading-5 text-white/45">
             {selectedGame.source === 'codejackpot'
               ? catalogCredential === 'standard'
-                ? catalogLaunchMode === 'real'
-                  ? player
-                    ? 'Game akan dibuka menggunakan saldo wallet uang asli akunmu.'
-                    : 'Masuk ke akun terlebih dahulu untuk meluncurkan game uang asli.'
-                  : 'Credential standard siap untuk katalog, tetapi game uang asli menunggu Supabase, wallet, dan tes callback.'
+                ? 'Game akan dibuka dalam mode demo—tidak memakai saldo uang asli.'
                 : selectedGame.group === 'live'
                   ? 'Tabel live casino hanya dapat diluncurkan dengan credential standard, bukan sandbox.'
                   : 'Game akan dibuka dalam mode demo menggunakan sandbox Codejackpot.'
@@ -1176,9 +1165,7 @@ const Homepage = () => {
             disabled={
               launching ||
               (selectedGame.source === 'codejackpot' &&
-                (!selectedGame.launchable ||
-                  (catalogCredential === 'standard' && catalogLaunchMode !== 'real') ||
-                  (catalogCredential === 'sandbox' && selectedGame.group === 'live')))
+                (catalogCredential === 'sandbox' && selectedGame.group === 'live'))
             }
             onClick={() => {
               if (selectedGame.source !== 'codejackpot') {
@@ -1198,11 +1185,7 @@ const Homepage = () => {
               : selectedGame.source === 'preview'
                 ? 'Tutup pratinjau'
                 : catalogCredential === 'standard'
-                  ? catalogLaunchMode === 'real'
-                    ? player
-                      ? 'Mainkan dengan saldo'
-                      : 'Masuk untuk bermain'
-                    : 'Wallet belum disiapkan'
+                  ? 'Mainkan demo'
                   : selectedGame.group === 'live'
                     ? 'Live casino perlu credential standard'
                     : 'Mainkan demo'}

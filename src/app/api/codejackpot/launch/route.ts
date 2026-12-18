@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { createCodejackpotHeaders } from '@/lib/codejackpot';
@@ -10,6 +11,7 @@ export const dynamic = 'force-dynamic';
 type LaunchRequest = {
   gameId: string;
   userId?: string;
+  mode?: 'demo' | 'real';
   platform: 'desktop' | 'mobile';
   language: 'en' | 'id';
 };
@@ -25,6 +27,7 @@ function isLaunchRequest(value: unknown): value is LaunchRequest {
     (!('userId' in value) ||
       value.userId === undefined ||
       (typeof value.userId === 'string' && value.userId.length > 0 && value.userId.length <= 128)) &&
+    (!('mode' in value) || value.mode === 'demo' || value.mode === 'real') &&
     'platform' in value &&
     (value.platform === 'desktop' || value.platform === 'mobile') &&
     'language' in value &&
@@ -66,52 +69,58 @@ export async function POST(request: NextRequest) {
   }
 
   let userId: string;
-  let mode: 'demo' | 'real';
+  const mode: 'demo' | 'real' = input.mode ?? 'demo';
   let currency: string | undefined;
 
   if (appId.endsWith('-sandbox')) {
+    if (mode !== 'demo') {
+      return NextResponse.json({ error: 'Credential sandbox hanya dapat meluncurkan mode demo.' }, { status: 400 });
+    }
     if (!input.userId) {
       return NextResponse.json({ error: 'ID pemain sandbox diperlukan.' }, { status: 400 });
     }
     userId = input.userId;
-    mode = 'demo';
   } else {
-    if (process.env.CODEJACKPOT_REAL_MONEY_ENABLED !== 'true' || process.env.CODEJACKPOT_WALLET_TESTED !== 'true') {
+    if (mode === 'demo') {
+      userId = input.userId ?? `rega88-demo-${randomUUID()}`;
+    } else if (
+      process.env.CODEJACKPOT_REAL_MONEY_ENABLED !== 'true' ||
+      process.env.CODEJACKPOT_WALLET_TESTED !== 'true'
+    ) {
       return NextResponse.json(
         { error: 'Mode uang asli terkunci sampai login, wallet, dan tes callback disiapkan.' },
         { status: 503, headers: { 'Cache-Control': 'no-store' } },
       );
-    }
+    } else {
+      const player = await getAuthenticatedPlayer(request);
+      if (!player) {
+        return NextResponse.json({ error: 'Masuk ke akun terlebih dahulu.' }, { status: 401 });
+      }
 
-    const player = await getAuthenticatedPlayer(request);
-    if (!player) {
-      return NextResponse.json({ error: 'Masuk ke akun terlebih dahulu.' }, { status: 401 });
-    }
+      currency = process.env.CODEJACKPOT_CURRENCY ?? 'IDR';
+      if (!/^[A-Z]{3}$/.test(currency)) {
+        return NextResponse.json({ error: 'Mata uang wallet belum dikonfigurasi dengan benar.' }, { status: 503 });
+      }
 
-    currency = process.env.CODEJACKPOT_CURRENCY ?? 'IDR';
-    if (!/^[A-Z]{3}$/.test(currency)) {
-      return NextResponse.json({ error: 'Mata uang wallet belum dikonfigurasi dengan benar.' }, { status: 503 });
-    }
+      let wallet;
+      try {
+        wallet = await getPlayerWallet(player.id);
+      } catch {
+        return NextResponse.json(
+          { error: 'Wallet pemain belum dapat diverifikasi.' },
+          { status: 503, headers: { 'Cache-Control': 'no-store' } },
+        );
+      }
 
-    let wallet;
-    try {
-      wallet = await getPlayerWallet(player.id);
-    } catch {
-      return NextResponse.json(
-        { error: 'Wallet pemain belum dapat diverifikasi.' },
-        { status: 503, headers: { 'Cache-Control': 'no-store' } },
-      );
-    }
+      if (!wallet || wallet.currency !== currency) {
+        return NextResponse.json({ error: 'Wallet pemain tidak ditemukan atau mata uang tidak sesuai.' }, { status: 403 });
+      }
+      if (wallet.balance <= 0) {
+        return NextResponse.json({ error: 'Saldo wallet tidak mencukupi untuk meluncurkan game.' }, { status: 402 });
+      }
 
-    if (!wallet || wallet.currency !== currency) {
-      return NextResponse.json({ error: 'Wallet pemain tidak ditemukan atau mata uang tidak sesuai.' }, { status: 403 });
+      userId = player.id;
     }
-    if (wallet.balance <= 0) {
-      return NextResponse.json({ error: 'Saldo wallet tidak mencukupi untuk meluncurkan game.' }, { status: 402 });
-    }
-
-    userId = player.id;
-    mode = 'real';
   }
 
   const jackpotGroup = process.env.CODEJACKPOT_JACKPOT_GROUP?.trim();

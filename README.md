@@ -7,6 +7,7 @@
 3. Jalankan `npm run dev`, lalu buka `http://localhost:3000`.
 
 Tanpa konfigurasi API, beranda memakai katalog pratinjau lokal. Katalog Codejackpot memakai API server-side dan credential `standard` atau `sandbox`.
+Dengan credential standard, tombol **Mainkan demo** mencoba game tanpa memakai saldo wallet. Mode demo memudahkan pemeriksaan integrasi; live casino tetap perlu credential standard.
 
 ## Katalog dan JackpotGroup
 
